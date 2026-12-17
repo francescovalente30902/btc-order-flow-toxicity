@@ -1,0 +1,16 @@
+# reduced data (about 1.5 GB, rebuilt by the notebook)
+data/
+# LaTeX build files
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.out
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz
+paper/arxiv_source.zip
+# logs
+*.log
+*_log.txt
+__pycache__/
+.ipynb_checkpoints/

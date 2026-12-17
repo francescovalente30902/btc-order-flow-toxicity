@@ -1,0 +1,221 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[round,authoryear]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\input{generated/numbers.tex}
+\newcommand{\bps}{\,bps}
+
+\title{Order-Flow Toxicity in Bitcoin:\\ Self-Excitation and the Value of Speed for Market Makers}
+\author{Francesco Valente\\ \href{mailto:francescovalente30902@gmail.com}{\texttt{francescovalente30902@gmail.com}}}
+\date{December 2026}
+
+\renewcommand{\topfraction}{0.85}\renewcommand{\bottomfraction}{0.6}\renewcommand{\textfraction}{0.1}\renewcommand{\floatpagefraction}{0.75}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Market makers lose money to better-informed traders, and this loss is larger when order flow is \emph{toxic}. Using every taker trade on the Binance BTCUSDT perpetual future over \NDays{} days, with millisecond timestamps, and walk-forward validation over \NFolds{} out-of-sample weeks, we ask how toxicity should be measured, how it arrives, and what it would take for a market maker to avoid it. VPIN, the standard toxicity gauge, adds nothing to forecasts of volatility or adverse selection once volume and volatility are controlled for. We instead define toxic bursts as unusually large taker orders followed by a price move larger than a typical minute's. They arrive into calm markets and leave a permanent price impact, and their arrival is self-exciting: a bivariate Hawkes process beats a Poisson process out of sample in \HkWeeks{} of weeks, and toxic bursts trigger far more follow-up activity than benign ones. For a simulated market maker, withdrawing quotes after truly toxic bursts would raise its profit per dollar quoted by \TrueTenS{}\bps{} if it decided 10 seconds after a burst and by \TrueOneMs{}\bps{} after one millisecond, against an average loss of \MakerLoss{}\bps. Deciding faster also lowers the accuracy needed to break even, from an AUC of \BeTenS{} to \BeOneMs{}, but a classifier built on public trades reaches only \AucTenS{} and \AucOneMs{}, and no feasible rule is profitable. Following bursts as a taker earns less than one basis point per trade before fees, far below taker fees. Recognizing toxicity is valuable, and most valuable to the side that avoids it, but public data are not enough.
+\end{abstract}
+
+\noindent\textbf{Keywords:} order-flow toxicity; adverse selection; VPIN; Hawkes processes; market making; cryptocurrency market microstructure.\\
+\noindent\textbf{JEL:} C41, C58, G14.
+
+\section{Introduction}\label{sec:intro}
+
+A market maker posts prices at which others can buy and sell. It earns the bid--ask spread from traders who need liquidity, and it loses to traders who know where the price is going: after they buy, the price tends to rise, so the maker has sold too cheaply. This \emph{adverse selection} is the central cost of market making in classical models \citep{glosten1985bid,kyle1985continuous}. When it intensifies, order flow is called \emph{toxic} \citep{easley2012flow}. A market maker that could recognize toxic flow quickly would step aside and stop losing to it.
+
+This paper asks three questions about toxicity in Bitcoin perpetual futures, a market that trades around the clock, at very high frequency, with a public record of every trade and of which side initiated it \citep{makarov2020trading,alexander2020bitmex}.
+\begin{enumerate}
+\item \textbf{How should toxicity be measured?} We compare VPIN \citep{easley2012flow}, the best-known real-time gauge, with a direct, event-based definition: large taker orders are \emph{toxic} when the price subsequently moves in their direction by more than a typical minute's move.
+\item \textbf{How does toxicity arrive?} We model the arrival of benign and toxic bursts with a bivariate Hawkes process \citep{hawkes1971spectra,bacry2015hawkes}, in which each event raises the probability of further events.
+\item \textbf{What would it take for a market maker to benefit?} We simulate a maker that withdraws its quotes after bursts, deciding between one millisecond and ten seconds after each one, and measure how its profit depends on the speed and accuracy of its toxicity classifier.
+\end{enumerate}
+
+\paragraph{Findings.} VPIN does not help: once past volume and volatility are known, it adds nothing to out-of-sample forecasts of volatility or of the adverse selection suffered by liquidity providers, in line with the critique of \citet{andersen2014vpin,andersen2015assessing}. Toxic bursts, by contrast, have a clear signature. They arrive into calm markets, are followed by about a minute of one-sided trading, and their price impact is permanent, while benign bursts are late, momentum-chasing orders whose impact partly reverts. Their arrival is self-exciting: a Hawkes process beats a Poisson process in \HkWeeks{} of test weeks, and a toxic burst triggers on average \AlphaTT{} further toxic bursts and \AlphaBT{} benign ones, against \AlphaTB{} and \AlphaBB{} for a benign burst.
+
+For the market maker the value is in \emph{speed}. Withdrawing for a minute after truly toxic bursts would raise its profit per dollar quoted by \TrueTenS{}\bps{} if it acted 10 seconds after each burst, and by \TrueOneMs{}\bps{} if it acted after one millisecond, against an average loss of \MakerLoss{}\bps{} per dollar. Speed also lowers the accuracy required: to break even, a classifier needs an AUC of about \BeTenS{} at 10 seconds but only \BeOneMs{} at one millisecond. A logistic classifier on public trade data comes close at the shortest delays (AUC \AucOneMs{}) but no feasible rule is profitable out of sample. Following bursts as a taker is harder still: before fees it earns at most \TkAllMax{}\bps{} per trade, below any realistic fee, and the classifier does not improve on following every burst.
+
+\paragraph{Contribution.} We bring together three strands that are usually studied apart: toxicity measures such as VPIN; Hawkes models of clustered market events, whose branching ratio has been read as a measure of endogeneity \citep{filimonov2012quantifying,hardiman2013critical}; and the economics of market making \citep{cartea2015algorithmic}. The common thread is a simple, measurable question: how much is it worth to recognize toxic flow, and how quickly must it be recognized? The \emph{break-even AUC} gives a concrete answer, and the full pipeline, from public data to every number in this paper, is a single notebook.
+
+Section~\ref{sec:concepts} explains the concepts and assumptions, Section~\ref{sec:data} the data and the definition of toxic bursts, and Sections~\ref{sec:vpin}--\ref{sec:mm} the results. Section~\ref{sec:conclusion} concludes.
+
+\section{Concepts and assumptions}\label{sec:concepts}
+
+\subsection{Adverse selection, markouts and the realized spread}
+
+A \emph{taker} trades immediately against posted quotes; a \emph{maker} posts the quotes. Each trade therefore has an aggressor side, which Binance records exactly. We measure what a trade reveals by its \emph{markout}: the price change, in the direction of the trade, over a fixed horizon. For a taker order of side $s=+1$ (buy) or $s=-1$ (sell) executed at average price $\bar p$ at time $t$,
+\begin{equation}
+m_{60}=10^4\, s\,\ln\frac{P_{t+60}}{\bar p}\ \text{basis points (bps)},
+\end{equation}
+where $P_{t+60}$ is the last traded price 60 seconds later. A positive markout means the taker was right. We use log returns throughout; at these horizons they differ from simple returns by a negligible amount.
+
+The maker is on the other side. If a taker buys $q$ BTC at price $p$, the maker sells and, valuing its position one minute later, earns
+\begin{equation}\label{eq:rs}
+\pi = q\,(p-P_{t+60}),
+\end{equation}
+and symmetrically for taker sells. This is the \emph{realized spread}: the half-spread the maker earns minus the price impact it suffers. We report it per dollar traded, in bps. Because it is computed before fees, minus the realized spread is the fee rebate a maker would need to break even.
+
+\subsection{VPIN}
+
+The probability of informed trading \citep{easley2012flow} is estimated in real time by placing trades on a \emph{volume clock}: the day is cut into buckets that each contain the same volume $V$, so that buckets are short when the market is busy. With $V^B_\tau$ and $V^S_\tau$ the taker buy and sell volume of bucket $\tau$,
+\begin{equation}
+\mathrm{VPIN}_\tau=\frac1{50}\sum_{j=0}^{49}\frac{|V^B_{\tau-j}-V^S_{\tau-j}|}{V}:
+\end{equation}
+the average order imbalance over the last 50 buckets. The intuition is that informed traders trade on one side, so imbalance signals information. The critique is that imbalance is also high whenever volume and volatility are high, for mechanical reasons \citep{andersen2014vpin}. The test is therefore whether VPIN adds information \emph{beyond} volume and volatility.
+
+\subsection{Hawkes processes}
+
+A Poisson process has a constant arrival rate: events are independent. A \emph{Hawkes process} \citep{hawkes1971spectra} has a rate that jumps after each event and then decays, so events cluster. With two event types, benign ($B$) and toxic ($T$), the rate of type $m$ at time $t$ is
+\begin{equation}\label{eq:hawkes}
+\lambda_m(t)=\mu_m+\sum_{n\in\{B,T\}}\alpha_{mn}\sum_{t_j<t,\ m_j=n}\beta e^{-\beta(t-t_j)}.
+\end{equation}
+Three parameters have a direct interpretation:
+\begin{itemize}
+\item $\mu_m$ is the \emph{background} rate of spontaneous events;
+\item $\alpha_{mn}$ is the expected number of type-$m$ events \emph{triggered} by one type-$n$ event, since the kernel $\beta e^{-\beta u}$ integrates to one; $\alpha_{BT}>\alpha_{TB}$, for instance, means that a toxic burst triggers more benign bursts than a benign burst triggers toxic ones;
+\item $\beta$ sets how quickly the excitation fades; its half-life is $\ln 2/\beta$.
+\end{itemize}
+The \emph{branching ratio}, the largest eigenvalue of the matrix $\alpha$, is the long-run share of events that are triggered by earlier events rather than arriving spontaneously \citep{filimonov2012quantifying}. A ratio of 0.7, for example, means that about 70\% of bursts are reactions to earlier bursts.
+
+The parameters are estimated by maximum likelihood \citep{ozaki1979maximum,laub2015hawkes}. For events $t_1<\dots<t_N$ of types $m_1,\dots,m_N$ in $[0,T)$, the log-likelihood is
+\begin{equation}
+\ell=\sum_{i=1}^N\log\lambda_{m_i}(t_i)-\sum_m\int_0^T\lambda_m(u)\,du:
+\end{equation}
+the first term rewards a high rate where events occurred, the second penalizes a high rate everywhere. For a fixed $\beta$ the log-likelihood is concave in $(\mu,\alpha)$, so we maximize it numerically for each $\beta$ on a grid of half-lives from 2 to 300 seconds and keep the best. We judge the model out of sample: the log-likelihood per event of the test week, under parameters estimated on the training window, is compared with that of a Poisson process with constant rates.
+
+\subsection{Classifiers and the AUC}
+
+To decide whether a burst is toxic, a classifier assigns it a score $\hat p$, here a logistic regression's estimated probability. The \emph{AUC} (area under the ROC curve) is the probability that a randomly chosen toxic burst has a higher score than a randomly chosen benign one \citep{hanley1982meaning,fawcett2006introduction}. An AUC of 0.5 means no information, 1 means perfect ranking. The AUC does not depend on a threshold, which is convenient, but it is only a summary: two classifiers with the same AUC can be good at different parts of the ranking.
+
+\subsection{Walk-forward validation}
+
+Every quantity that is estimated, including thresholds, quantiles, model parameters and the choice among alternatives, is fitted on a \emph{training window} of 28 days and evaluated on the following 7 days, the \emph{test week}. The windows then move forward by one week. This gives \NFolds{} non-overlapping test weeks between \TestStart{} and \TestEnd{}, and no result uses information from its own test week \citep{lopezdeprado2018advances}. We report results pooled over all test weeks and the share of weeks in which they hold.
+
+\subsection{Assumptions}
+
+The analysis rests on the following simplifications, each discussed in Section~\ref{sec:conclusion}.
+\begin{enumerate}
+\item \emph{Parent orders.} A taker's order can be filled at several prices. We treat consecutive trade records with the same millisecond and side as one \emph{parent} order.
+\item \emph{Prices are trade prices.} Binance does not publish historical best quotes for this contract, so markouts use the last traded price. With a tick of 0.1 USDT the spread is usually a single tick, below 0.03\bps, so this matters little in normal conditions; during violent bursts the spread can widen for a moment, and trade prices then measure the maker's P\&L less precisely.
+\item \emph{Toxicity is defined ex post,} by the 60-second markout relative to recent volatility.
+\item \emph{The market maker is representative.} It receives a fixed share of every passive fill at the traded prices, values its position after 60 seconds at no cost, and its quotes do not affect the flow.
+\item \emph{Time is exchange time.} Timestamps are those of the matching engine. A real maker receives the public feed later, so the shortest delays are upper bounds on what speed can achieve.
+\end{enumerate}
+
+\section{Data and toxic bursts}\label{sec:data}
+
+We use the daily \texttt{aggTrades} files of the Binance BTCUSDT USD\textsuperscript{\(\mathrm{S}\)}-margined perpetual future, from \DateStart{} to \DateEnd{}: \NDays{} days and \NTradesM{} million trade records, each with a millisecond timestamp, price, quantity and a flag for the aggressor side. Every file is checked against its published SHA-256 checksum. Over the sample the price fell from \PxStart{} to \PxEnd{} USDT (\PxRet{}). It first fell sharply, then traded sideways for most of the year, and in the final weeks it crashed, reaching a minimum of \PxMin{} USDT on \PxMinDate{}.
+
+\paragraph{Unusual bursts.} A parent order is \emph{unusual} if its notional exceeds the 99.9th percentile of the training window (median threshold \ThrM{} million USDT). Unusual orders on the same side less than one second apart are merged into a \emph{burst}, timed at its first order, so that an order sliced into pieces counts once. A burst is \emph{toxic} if its markout exceeds the standard deviation $\sigma_{60}$ of one-minute returns over the previous hour: $m_{60}>\sigma_{60}$. The label is therefore known only 60 seconds after the burst, and every real-time rule below respects this.
+
+There are on average \BurstsPerDay{} bursts per day, of which \ToxicShare{} are toxic. Their mean markout is \MToxic{}\bps, against \MBenign{}\bps{} for benign bursts, which on average lose money for their initiators. Figure~\ref{fig:es} shows what happens around them. Benign bursts are late, momentum-chasing orders: the price has already moved \PreBenign{}\bps{} in their direction over the previous five minutes (\PreToxic{}\bps{} before toxic bursts), and after them it moves against them (\PostFiveBenign{}\bps{} after five minutes). Toxic bursts arrive into slightly quieter markets (\CntPreToxic{} trades per second five minutes earlier, against \CntPreBenign{} before benign bursts), are followed by about a minute of one-sided taker flow, and their impact is permanent (\PostSixtyToxic{}\bps{} after one minute, \PostFiveToxic{}\bps{} after five): the signature of information rather than of noise.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/event_study.pdf}
+\caption{Event study around unusual bursts, all test weeks. Left: price relative to the burst's first-order VWAP, in the burst's direction. Centre: taker flow in the burst's direction. Right: trades per second (log scale). Each curve averages thousands of bursts.}
+\label{fig:es}
+\end{figure}
+
+\section{VPIN carries no extra information}\label{sec:vpin}
+
+We compute VPIN with buckets of 1/500 of the training window's average daily volume (about three minutes) and test it as \citet{andersen2014vpin} suggest. At each bucket close we forecast two quantities over the next 30 minutes: realized volatility (log of the sum of squared one-second returns) and the adverse selection suffered by liquidity providers, $\mathrm{AS}=10^4\sum_b F_b(\log P_{b+60}-\log P_b)/\sum_b|F_b|$, where $F_b$ is the signed taker flow in second $b$. The baseline regression uses past 30-minute volatility, volume and absolute return; we then add VPIN and compute the out-of-sample $R^2$ gain on the test weeks.
+
+VPIN is strongly related to recent activity (median rank correlation with past volume \VpinRho{}). The baseline alone has an out-of-sample $R^2$ of \VpinBaseRv{} for volatility but \VpinBaseAs{} for adverse selection: it does no better than the training mean, and adverse selection over the next 30 minutes is essentially unpredictable. Adding VPIN changes these by \VpinRv{} and \VpinAs{}, improving them in \VpinRvWeeks{} and \VpinAsWeeks{} of weeks. Whatever VPIN measures here, past volume and volatility already contain it. Building the volume clock from one-second bars is harmless: a second whose volume exceeds a whole bucket leaves the following buckets empty, but this happens to only \VpinEmpty{} of buckets.
+
+\section{Toxicity is self-exciting}\label{sec:hawkes}
+
+We fit the bivariate Hawkes model~\eqref{eq:hawkes} to the bursts of each training window, which for this purpose ends 60 seconds before the test week so that every training label is known in advance, and evaluate it on the following week. The log-likelihood per test event is \HkLlH{} nats for the Hawkes process and \HkLlP{} for a Poisson process with constant rates: a gain of \HkGain{} nats per event, positive in \HkWeeks{} of weeks (Figure~\ref{fig:hawkes}). Bursts cluster in time far beyond what constant rates allow. The median branching ratio is \HkBranch{} (between \HkBranchMin{} and \HkBranchMax{} across weeks), and the median half-life of the excitation is \HkHalfLife{} seconds.
+
+The triggering matrix reveals a clear asymmetry. A toxic burst triggers on average \AlphaTT{} further toxic bursts and \AlphaBT{} benign ones. A benign burst triggers \AlphaBB{} benign bursts and \AlphaTB{} toxic ones. Toxic bursts trigger more benign activity than benign bursts trigger toxic activity in \HkAsym{} of training windows. Read together with the event study, this suggests that informed orders set off a cascade of imitation and momentum-chasing, while the reverse channel is weak: uninformed activity rarely brings informed traders in.
+
+\paragraph{Is the asymmetry mechanical?} The median half-life equals the markout horizon, so part of the asymmetry may come from the labels themselves. A burst that arrives a few seconds after a toxic burst enters at a price that has already moved, and is less likely to move by another $\sigma_{60}$ within its own minute; it is then labelled benign. To check, we refit the model on the bursts that arrive more than 60 seconds after the previous one (\FarShare{} of all bursts), so that no burst falls inside an earlier burst's markout window. The asymmetry persists: a toxic burst triggers \FarBT{} benign bursts and a benign burst \FarTB{} toxic ones, with $\alpha_{BT}>\alpha_{TB}$ in \FarAsym{} of training windows. Overlapping windows therefore do not explain the asymmetry, although they may inflate its size in the full sample.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/hawkes.pdf}
+\caption{Bivariate Hawkes process for benign and toxic bursts. Left: out-of-sample log-likelihood gain per event over a Poisson process, by test week. Right: branching ratio estimated on each training window.}
+\label{fig:hawkes}
+\end{figure}
+
+\section{What would it take for a market maker?}\label{sec:mm}
+
+\subsection{Simulation design}
+
+The maker receives a fixed share of every passive fill and earns the realized spread~\eqref{eq:rs}. Quoting all the time, it loses \MakerLoss{}\bps{} per dollar traded (a realized spread of \MakerBps{}\bps): with a one-tick spread, the realized spread is almost pure adverse selection, which fee rebates and inventory management must cover.
+
+A \emph{withdrawal rule} acts on each test burst. If the rule flags the burst, the maker removes its quotes on the side the burst hit (the ask after a taker buy) during $(t+d,\,t+d+60\,\mathrm{s}]$, where $d$ is the \emph{decision delay}; the burst's own fills are never avoided. We take $d$ from 1 millisecond to 10 seconds. Overlapping withdrawals are merged, and the P\&L and volume given up are computed exactly from running sums over all trades.
+
+We measure a rule by the change in \emph{P\&L per dollar quoted} relative to always quoting. This choice matters. Because the average dollar of flow loses money, \emph{any} withdrawal raises total P\&L, even a random one; a rule is useful only if the flow it avoids is worse than average.
+
+We compare two rules. The \emph{true-label} rule withdraws after the bursts that turn out to be toxic. It is not feasible, but it shows how much value there is to capture. The \emph{classifier} rule uses a logistic regression on what is known at $t+d$: before the burst, recent returns and flow imbalance over 10, 60 and 300 seconds, the acceleration of trading, the ratio of short- to long-run volatility, $\sigma_{60}$, the burst's size, and the clustering of earlier bursts (time since the last burst on either side and on the same side, number of bursts in the previous minute); after it, the markout so far, the signed taker flow since the burst relative to its size, and the number of trades. It withdraws after the bursts with the highest estimated probability, as many as were toxic in the training window.
+
+\paragraph{The break-even AUC.} How accurate would a classifier need to be? We answer with a thought experiment. Replace the classifier's scores $\hat p$ by hypothetical scores $\hat p+\lambda y$, where $y\in\{0,1\}$ is the true label and $\lambda\geq0$. Raising $\lambda$ lifts every toxic burst in the ranking by the same amount, so the AUC rises smoothly from that of the real classifier ($\lambda=0$) towards one. Running the same rule at each $\lambda$ traces the gain as a function of the AUC; the AUC at which the gain turns positive is the \emph{break-even AUC}. It tells how much accuracy is worth at each delay, not how to obtain it. The shift $\lambda y$ lifts all toxic bursts uniformly; a classifier that singled out the largest or most damaging toxic bursts could break even at a lower AUC, so the break-even AUC is a benchmark for classifiers of this kind rather than a hard bound.
+
+\subsection{Results}
+
+Table~\ref{tab:speed} and Figure~\ref{fig:speed} summarize the results.
+
+\paragraph{The value is real, and larger when the maker is faster.} Withdrawing after truly toxic bursts raises the P\&L per dollar quoted by \TrueTenS{}\bps{} at a 10-second delay, \TrueOneS{}\bps{} at one second and \TrueOneMs{}\bps{} at one millisecond. This benchmark is partly mechanical, since toxicity is defined by the subsequent price move, but it locates the value: in recognizing \emph{individual} bursts, quickly. Only \LossOneMs{} of the maker's one-minute loss on the hit side of toxic bursts has occurred one millisecond after them, \LossOneS{} after one second and \LossTenS{} after ten (Figure~\ref{fig:speed}a).
+
+\paragraph{Information builds up more slowly than the damage.} The classifier's AUC rises with the delay, from \AucOneMs{} at one millisecond to \AucOneS{} at one second and \AucTenS{} at ten: the first milliseconds after toxic and benign bursts look alike. The break-even AUC, however, falls faster as the maker gets quicker, from \BeTenS{} at 10 seconds to \BeOneS{} at one second and \BeOneMs{} at one millisecond (Figure~\ref{fig:speed}c). A fast maker avoids more of the toxic flow, so it can afford more mistakes. The gap between the AUC needed and the AUC achieved is smallest at the shortest delays.
+
+\paragraph{No feasible rule pays.} The classifier rule changes the P\&L per dollar quoted by between \RuleMin{} and \RuleMax{}\bps{} across delays, and it is positive in at most \RuleWeeksMax{} of weeks. With public trades, the classifier sits just below break-even at the shortest delays and well below it at longer ones.
+
+\paragraph{A non-linear classifier does not change this.} Replacing the logistic regression with gradient-boosted trees \citep[scikit-learn's \texttt{HistGradientBoostingClassifier};][]{ke2017lightgbm}, with the same features, rule and walk-forward, gives an AUC of \GbAucOneMs{} at one millisecond and \GbAucTenS{} at ten seconds, no better than the logistic regression: the signal in these features is close to linear. Its rule changes the P\&L per dollar quoted by between \GbRuleMin{} and \GbRuleMax{}\bps, positive in at most \GbWeeksMax{} of weeks.
+
+\begin{table}[t]
+\centering
+\caption{Deciding $d$ after a burst, pooled over all test weeks. AUC: out-of-sample AUC of the logistic classifier. Break-even: AUC at which the classifier rule stops losing along the hypothetical scores $\hat p+\lambda y$. Loss incurred: share of the maker's 60-second loss on the hit side of toxic bursts that has already occurred at $t+d$. Maker: change in P\&L per dollar quoted from withdrawing the hit side during $(t+d,t+d+60\,\mathrm{s}]$ after truly toxic bursts (not feasible) or after bursts flagged by the classifier; weeks: share of test weeks with a gain. Taker: mean return per trade of a position opened at $t+d$ in the burst's direction and closed 60 seconds later, after all bursts, truly toxic bursts (not feasible), and bursts in the top decile of the classifier's training scores. All values before fees, in bps unless stated.}
+\label{tab:speed}
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+& \multicolumn{2}{c}{AUC} & Loss & \multicolumn{3}{c}{Maker gain per \$ quoted} & \multicolumn{3}{c}{Taker return per trade} \\
+\cmidrule(lr){2-3}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+Delay $d$ & achieved & break-even & incurred & true label & classifier & weeks & all & toxic & flagged \\
+\midrule
+\input{generated/tab_speed.tex}
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/speed.pdf}
+\caption{Deciding $d$ after a burst (logarithmic time axes). (a) Share of the maker's 60-second loss on the hit side of toxic bursts already incurred at $t+d$. (b) Change in P\&L per dollar quoted from withdrawing for 60 seconds after truly toxic bursts and after bursts flagged by the classifier. (c) AUC of the classifier and AUC needed to break even.}
+\label{fig:speed}
+\end{figure}
+
+\paragraph{Following toxic bursts as a taker.} If toxic bursts carry information, one could follow them instead of avoiding them: buy after a buy burst at $t+d$ and close a minute later. Following truly toxic bursts would earn \TkToxOneMs{}\bps{} per trade, but they cannot be identified in advance. Following every burst earns between \TkAllMin{} and \TkAllMax{}\bps{} per trade, the most after \TkAllMaxD{}: the continuation after toxic bursts is almost entirely offset by the reversal after benign ones. That would pay a fee of only \TkAllMaxFee{}\bps{} per side, while standard taker fees are several basis points. The classifier does not help: bursts in the top decile of its scores earn at most \TkBest{}\bps{} ($t=\TkBestT{}$ across weeks). The asymmetry with the maker is structural: the taker pays a fee on every trade and earns only on the toxic continuation, while a maker that steps aside gives up only the small profit on the benign flow it misses. Recognizing toxicity is worth more to the side that avoids it.
+
+\section{Limitations and conclusion}\label{sec:conclusion}
+
+\paragraph{Limitations.} The sample covers one contract on one exchange over eleven months of a falling market, ending in a crash; results may differ elsewhere and in rising markets. Markouts use trade prices, not quotes, and parent orders are approximated by same-millisecond, same-side records. Toxicity is defined ex post by a 60-second horizon; other horizons would change the toxic share. The Hawkes model has a single exponential kernel and constant background rates, so it captures clustering only approximately. The market maker is stylized: queue priority, inventory limits and the cost of re-entering the queue are ignored, and all of them would make withdrawing costlier. Delays are measured in exchange time, so the shortest ones are upper bounds for a maker on the public feed. Finally, the classifiers use sixteen aggregated features of public trades; richer data, such as order-book events, might do better.
+
+\paragraph{Conclusion.} Order-flow toxicity in Bitcoin is better described as a self-exciting stream of informed bursts than by a volume-synchronized imbalance measure. Toxic bursts arrive into calm markets, leave a permanent impact and set off cascades of further activity, while benign activity rarely brings in informed flow. For a market maker, the value lies in recognizing individual toxic bursts, and it grows with speed: decided within a millisecond, a perfect classifier would earn \TrueOneMs{}\bps{} per dollar quoted, against an average loss of \MakerLoss{}\bps. Speed also lowers the accuracy needed to break even to an AUC of about \BeOneMs{}, close to what public trade data achieve but not past it. The missing information is likely in data that public trade feeds lack, such as full order-book event streams, queue positions or account-level flow, which exchanges and large market makers observe.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\appendix
+\section{Reproducibility}\label{app:repro}
+
+The notebook \texttt{btc\_toxicity.ipynb} reproduces every number, table and figure of this paper from public data; no number is typed by hand. It runs on Google Colab with the default libraries (NumPy, pandas, SciPy, scikit-learn, Matplotlib) in one to two hours for the full year, most of it spent downloading about 20\,GB of trade files. Its main steps are:
+\begin{enumerate}
+\item \emph{Reduction.} Each day of trades is reduced to one-second bars, the parent orders above the day's 99.5th notional percentile, and the maker's running P\&L and volume on each side at the instants the analysis needs (each candidate burst plus fixed offsets, and every midnight). The training threshold for unusual orders is recovered exactly from these daily tails, and the code checks that every tail is long enough.
+\item \emph{Accounting.} The P\&L given up by a set of withdrawals is the sum, over merged intervals $(a,b]$, of differences of running totals $C(b)-C(a)$. A unit test compares this with a brute-force sum; the same instant stored on two different days must have identical totals; and total volume from the bars must equal total volume from the running sums.
+\item \emph{Hawkes estimator.} A bivariate process with known parameters is simulated by Ogata's thinning algorithm \citep{ogata1981lewis} and re-estimated; every $\alpha_{mn}$ is recovered within 0.05.
+\end{enumerate}
+
+\section*{Use of AI tools}
+AI tools (Claude, Anthropic) were used as an assistant for coding and for editing the manuscript. The author directed the analysis, reviewed and verified the code, the results and the text, and takes full responsibility for the content.
+
+\end{document}
