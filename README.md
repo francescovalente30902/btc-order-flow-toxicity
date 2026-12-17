@@ -12,7 +12,7 @@ A market maker loses money to better-informed traders. This project asks three q
 | | |
 |---|---|
 | `btc_toxicity.ipynb` | The whole analysis in one notebook, from public data to every number, table and figure of the paper. It runs on Google Colab. |
-| `paper/main.pdf` | The paper (10 pages), written for arXiv. |
+| `paper/main.pdf` | The paper (11 pages), written for arXiv. |
 | `paper/` | LaTeX source. `generated/` and `figures/` are written by the notebook. |
 | `requirements.txt`, `LICENSE` | Python dependencies; MIT license. |
 
