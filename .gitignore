@@ -8,7 +8,7 @@ paper/*.out
 paper/*.fls
 paper/*.fdb_latexmk
 paper/*.synctex.gz
-paper/arxiv_source.zip
+paper/*.zip
 # logs
 *.log
 *_log.txt

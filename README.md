@@ -12,7 +12,7 @@ A market maker loses money to better-informed traders. This project asks three q
 | | |
 |---|---|
 | `btc_toxicity.ipynb` | The whole analysis in one notebook, from public data to every number, table and figure of the paper. It runs on Google Colab. |
-| `paper/main.pdf` | The paper (11 pages), written for arXiv. |
+| `paper/main.pdf` | The paper (11 pages). |
 | `paper/` | LaTeX source. `generated/` and `figures/` are written by the notebook. |
 | `requirements.txt`, `LICENSE` | Python dependencies; MIT license. |
 
@@ -83,6 +83,6 @@ The paper discusses each of these.
 
 ## Citation
 
-> Valente, F. (2026). *Order-Flow Toxicity in Bitcoin: Self-Excitation and the Value of Speed for Market Makers.* arXiv preprint.
+> Valente, F. (2026). *Order-Flow Toxicity in Bitcoin: Self-Excitation and the Value of Speed for Market Makers.* Working paper. https://github.com/francescovalente30902/btc-order-flow-toxicity
 
 Data: Binance public market data. This repository is for research and education only; it is not investment advice.
